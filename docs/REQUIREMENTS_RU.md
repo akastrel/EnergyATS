@@ -715,9 +715,9 @@ Generator B:
 
 После due запуск рассматривается в configured daily start time. Offline/missed window не создаёт случайный catch-up позже в тот же день.
 
-#### REQ-EXERCISE-04. До forced date — только при подтверждённом отсутствии семьи
+#### REQ-EXERCISE-04. До forced date — только подтверждённое присутствие семьи откладывает запуск
 
-Presence должна однозначно разрешать ordinary exercise.
+Ordinary Exercise не стартует при `family_present = True`. При `False` или `None` (сущность `unknown`/`unavailable`/отсутствует) presence не блокирует запуск. Остальные условия безопасности обязательны.
 
 #### REQ-EXERCISE-05. Presence откладывает, а не ломает exercise
 
@@ -725,7 +725,7 @@ Blocked-by-presence attempt фиксируется как `DEFERRED`; следу
 
 #### REQ-EXERCISE-06. Presence проверяется непосредственно перед start
 
-До окончания grace period появление семьи **либо потеря достоверного подтверждения отсутствия** (`unknown/unavailable`) до фактического REMOTE ON отменяет текущую ordinary attempt как `DEFERRED`. Forced Exercise использует отдельное правило REQ-EXERCISE-07/08.
+До окончания grace period **подтверждённое появление семьи** (`family_present = True`) до фактического REMOTE ON отменяет текущую ordinary attempt как `DEFERRED`. Переход presence в `unknown`/`unavailable` не отменяет ещё не начатую попытку. Forced Exercise использует отдельное правило REQ-EXERCISE-07/08.
 
 #### REQ-EXERCISE-07. Forced date отменяет только presence restriction
 
@@ -836,13 +836,13 @@ Exercise, переданный outage, фиксируется как `INTERRUPTE
 ### 8.5. Тест-кейсы Scheduled Exercise
 
 - `TC-EX-01` (legacy #24) — новый slot без history получает первый due только после configured interval.
-- `TC-EX-02` (legacy #25) — due A при подтверждённом отсутствии семьи выполняет успешный Exercise.
+- `TC-EX-02` (legacy #25) — due A при отсутствии подтверждённого присутствия семьи выполняет успешный Exercise.
 - `TC-EX-03` (legacy #26) — B использует собственный independent schedule.
 - `TC-EX-04` (legacy #27) — presence ON в ordinary due window даёт DEFERRED, а не start/failure.
 - `TC-EX-05` (legacy #28) — после исчезновения presence в следующем разрешённом window Exercise выполняется.
 - `TC-EX-06` (legacy #29) — перед forced Exercise реально отправляется warning за требуемый lead.
 - `TC-EX-07` (legacy #30) — пропущенный из-за offline warning не создаёт неожиданного forced catch-up.
-- `TC-EX-08` (legacy #31) — появление человека либо `unknown/unavailable` presence непосредственно перед ordinary REMOTE ON даёт DEFERRED и не запускает generator.
+- `TC-EX-08` (legacy #31) — подтверждённое появление человека непосредственно перед ordinary REMOTE ON даёт DEFERRED; `unknown/unavailable` presence не прерывает попытку.
 - `TC-EX-09` (legacy #32) — forced start игнорирует presence, но не Safety/E-stop/Recovery/unknown-state.
 - `TC-EX-10` (legacy #33) — PRIMARY/SECONDARY role не меняет индивидуальный schedule.
 - `TC-EX-11` (legacy #34) — failure A Exercise не запускает B как fallback.
