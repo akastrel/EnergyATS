@@ -134,6 +134,7 @@ def build_exercise_observation(
             and hardware.power_transfer.house_on_generator is False
         ),
         family_present=hardware.family_present,
+        garage_door_open=hardware.garage_door_open,
         emergency_stop=hardware.emergency_stop,
         required_states_known=supervisor_observation.required_states_known,
         power_transition_in_progress=power.transition_in_progress,

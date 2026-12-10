@@ -48,6 +48,24 @@ def test_presence_entity_supports_group_and_binary_sensor_states(state, expected
     assert adapter.presence_state("group.family") is expected
 
 
+@pytest.mark.parametrize("state, expected", [
+    ("on", True),
+    ("off", False),
+    ("unknown", None),
+    ("unavailable", None),
+    (None, None),
+])
+def test_garage_door_state_is_optional_input_for_scheduled_exercise(state, expected):
+    from ha_adapter import ENTITIES
+
+    states = ({ENTITIES["garage_door_inside"]: state} if state is not None else {})
+    adapter = HomeAssistantAdapter(FakeClient(states), armed=True)
+    assert adapter.bool_state(ENTITIES["garage_door_inside"]) is expected
+    assert ENTITIES["garage_door_inside"] not in adapter.missing_required_entities(
+        include_control_entities=False
+    )
+
+
 def test_presence_entity_never_blocks_core_ats_readiness():
     fake = FakeClient()
     adapter = HomeAssistantAdapter(
@@ -57,9 +75,8 @@ def test_presence_entity_never_blocks_core_ats_readiness():
         require_family_presence=True,
     )
 
-    # Presence is a soft scheduler input. If it is unavailable, ordinary
-    # exercise is deferred by ExerciseScheduler, but the ATS itself must still
-    # be allowed to start and handle a real Grid outage.
+    # Presence is a soft Scheduler input: unavailable does not block ordinary
+    # Exercise or core ATS. Only confirmed family presence defers a test.
     assert "group.family" not in adapter.missing_required_entities(
         include_control_entities=False
     )

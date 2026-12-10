@@ -417,6 +417,7 @@ def test_scheduler_manual_handoff_is_neutral_interruption() -> None:
         grid_ready=True,
         grid_path_stable=True,
         family_present=False,
+        garage_door_open=False,
         emergency_stop=False,
         required_states_known=True,
         power_transition_in_progress=False,

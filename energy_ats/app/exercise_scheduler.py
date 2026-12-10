@@ -16,6 +16,8 @@ _WARNING_MIN_LEAD = timedelta(minutes=60)
 # Scheduler опрашивается по tick, поэтому warning запрашиваем на минуту раньше:
 # даже последний tick этой минуты всё ещё гарантирует не менее 60 минут lead time.
 _WARNING_DISPATCH_LEAD = timedelta(minutes=61)
+_GARAGE_DOOR_OPEN_REASON = "внутренняя дверь гаража открыта"
+_FAMILY_AND_GARAGE_DOOR_OPEN_REASON = "семья дома и внутренняя дверь гаража открыта"
 
 
 class ExerciseAttemptPhase(str, Enum):
@@ -77,6 +79,7 @@ class ExerciseObservation:
     grid_ready: bool | None
     grid_path_stable: bool
     family_present: bool | None
+    garage_door_open: bool | None
     emergency_stop: bool | None
     required_states_known: bool
     power_transition_in_progress: bool
@@ -386,10 +389,10 @@ class ExerciseScheduler:
         return (
             SupervisorEvent(
                 "info",
-                user_message(
-                    "exercise_deferred",
+                self._deferred_message(
                     generator=o.generator_names[slot],
                     reason=reason,
+                    forced=attempt.forced,
                 ),
             ),
         )
@@ -532,19 +535,27 @@ class ExerciseScheduler:
                 return events
 
         if attempt.phase == ExerciseAttemptPhase.STARTING:
-            # F4 / REQ-EXERCISE-06: ordinary Exercise должен оставаться
-            # presence-gated вплоть до физического REMOTE ON. Если разрешение
-            # отозвано до старта двигателя, это DEFERRED, а не FAILED.
+            # Открытая внутренняя дверь гаража откладывает только Scheduled
+            # Exercise. Unknown/unavailable не блокирует пуск. Уже запущенный
+            # мотор обслуживается штатным STARTING/RUNNING/STOPPING lifecycle.
+            if status.running is False and status.remote_on is False:
+                door_reason = self._garage_door_blocker(o, forced=attempt.forced)
+                if door_reason is not None:
+                    return list(self.cancel_unstarted(o, door_reason))
+
+            # REQ-EXERCISE-06: лишь подтверждённое присутствие семьи
+            # откладывает ordinary Exercise до физического REMOTE ON.
+            # Unknown presence не является блокирующим условием.
             if (
                 not attempt.forced
                 and status.running is False
                 and status.remote_on is False
-                and o.family_present is not False
+                and o.family_present is True
             ):
                 return list(
                     self.cancel_unstarted(
                         o,
-                        "отсутствие семьи дома больше не подтверждено перед физическим запуском",
+                        "семья находится дома",
                     )
                 )
 
@@ -757,22 +768,11 @@ class ExerciseScheduler:
                     forced,
                     reason,
                 )
-                if not forced and o.family_present is True:
-                    message = user_message(
-                        "exercise_deferred_presence",
-                        generator=o.generator_names[slot],
-                    )
-                elif not forced and o.family_present is None:
-                    message = user_message(
-                        "exercise_deferred_presence_unknown",
-                        generator=o.generator_names[slot],
-                    )
-                else:
-                    message = user_message(
-                        "exercise_deferred",
-                        generator=o.generator_names[slot],
-                        reason=reason,
-                    )
+                message = self._deferred_message(
+                    generator=o.generator_names[slot],
+                    reason=reason,
+                    forced=forced,
+                )
                 events.append(SupervisorEvent("info", message))
                 continue
 
@@ -820,6 +820,10 @@ class ExerciseScheduler:
         if target.running is not False or target.remote_on is not False:
             return "тестируемый генератор уже RUNNING или REMOTE ON"
 
+        door_blocker = self._garage_door_blocker(o, forced=forced)
+        if door_blocker is not None:
+            return door_blocker
+
         if forced:
             state = self.states[slot]
             if state.warning_sent_for_date != scheduled.date().isoformat():
@@ -836,10 +840,26 @@ class ExerciseScheduler:
                 return "предупреждение было отправлено менее чем за 60 минут"
         elif o.family_present is True:
             return "семья находится дома"
-        elif o.family_present is None:
-            return "отсутствие семьи дома не подтверждено: состояние присутствия неизвестно"
 
         return None
+
+    @staticmethod
+    def _garage_door_blocker(o: ExerciseObservation, *, forced: bool) -> str | None:
+        if o.garage_door_open is not True:
+            return None
+        if not forced and o.family_present is True:
+            return _FAMILY_AND_GARAGE_DOOR_OPEN_REASON
+        return _GARAGE_DOOR_OPEN_REASON
+
+    @staticmethod
+    def _deferred_message(*, generator: str, reason: str, forced: bool) -> str:
+        if reason == _FAMILY_AND_GARAGE_DOOR_OPEN_REASON:
+            return user_message("exercise_deferred_presence_door", generator=generator)
+        if reason == _GARAGE_DOOR_OPEN_REASON:
+            return user_message("exercise_deferred_door", generator=generator)
+        if not forced and reason == "семья находится дома":
+            return user_message("exercise_deferred_presence", generator=generator)
+        return user_message("exercise_deferred", generator=generator, reason=reason)
 
     def _record_deferred(
         self,

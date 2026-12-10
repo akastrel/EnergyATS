@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from domain import GeneratorSlot, SessionReason
 from exercise_scheduler import (
     ExerciseConfig,
@@ -129,13 +131,14 @@ def _exercise_configs():
     }
 
 
-def _exercise_obs(local_now, *, present=False, running=False, remote=False):
+def _exercise_obs(local_now, *, present=False, door_open=False, running=False, remote=False):
     return ExerciseObservation(
         now=local_now.timestamp(),
         local_now=local_now,
         grid_ready=True,
         grid_path_stable=True,
         family_present=present,
+        garage_door_open=door_open,
         emergency_stop=False,
         required_states_known=True,
         power_transition_in_progress=False,
@@ -177,6 +180,34 @@ def test_exercise_presence_defer_explains_the_real_reason():
     assert user_message(
         "exercise_deferred_presence", generator="Elemax"
     ) in _messages(decision.events)
+
+
+@pytest.mark.parametrize(
+    ("family_present", "expected_reason"),
+    [
+        (True, "семья дома и внутренняя дверь гаража открыта"),
+        (False, "внутренняя дверь гаража открыта"),
+        (None, "внутренняя дверь гаража открыта"),
+    ],
+)
+def test_exercise_open_door_message_includes_actual_presence(
+    family_present, expected_reason
+):
+    scheduler = ExerciseScheduler(_exercise_configs())
+    scheduler.step(_exercise_obs(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
+    decision = scheduler.step(
+        _exercise_obs(
+            datetime(2026, 1, 31, 15, 0, tzinfo=timezone.utc),
+            present=family_present,
+            door_open=True,
+        )
+    )
+
+    assert scheduler.active_attempt is None
+    assert scheduler.history[-1]["failure_reason"] == expected_reason
+    assert _messages(decision.events)[-1] == (
+        f"Пробный запуск генератора Elemax отложен: {expected_reason}."
+    )
 
 
 def test_exercise_start_and_running_confirmation_are_separate_events():

@@ -187,12 +187,14 @@ generator_a_exercise_presence_grace_days
 Defaults:
 
 ```text
-A: enabled=false, interval=30 дней, start=15:00, run=10 мин, grace=7 дней
+A: enabled=false, interval=30 дней, start=14:00, run=10 мин, grace=7 дней
 B: enabled=false, interval=45 дней, start=15:00, run=10 мин, grace=14 дней
 family_presence_entity=group.family
 ```
 
-Presence — soft Scheduler input. `unknown/unavailable` не блокирует core ATS, но ordinary Exercise при таком состоянии откладывается.
+Presence — soft Scheduler input. Только подтверждённое `home`/`on` откладывает ordinary Exercise; `unknown`/`unavailable` или отсутствие сущности не откладывают пробный запуск и не блокируют core ATS. Дополнительно `binary_sensor.garage_door_inside = on` (внутренняя дверь гаража открыта) откладывает ordinary/forced Exercise без ограничения по времени; повторная попытка — в следующее суточное окно. Если состояние `off`, `unknown`, `unavailable` либо датчик отсутствует, дополнительной блокировки нет. Основная автоматика резервного питания от двери не зависит.
+
+**После обновления** проверьте сохранённые параметры add-on: новые defaults `14:00/15:00` не заменяют ранее настроенные значения `15:00/15:00`. Если нужно разнести пробные пуски, вручную задайте `generator_a_exercise_start_time: "14:00"` и `generator_b_exercise_start_time: "15:00"`.
 
 Перед включением Exercise проверьте, что пользовательские notifications реально доставляются: forced Exercise требует заранее подтверждённого warning.
 

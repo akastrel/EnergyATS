@@ -1,5 +1,5 @@
 name: "Energy ATS"
-version: "1.4.1"
+version: "1.4.2"
 slug: "energy_ats"
 description: >-
   Energy Supervisor: политика источников, безопасная силовая коммутация и
@@ -50,12 +50,13 @@ options:
   generator_max_start_delay_hours: 6
 
   # Плановые пробные пуски по умолчанию выключены. После включения Scheduler
-  # использует один общий HA entity присутствия семьи.
+  # использует presence и контролирует внутреннюю дверь гаража.
+  # Открытая/неизвестная дверь блокирует только Scheduled Exercise.
   family_presence_entity: "group.family"
 
   generator_a_exercise_enabled: false
   generator_a_exercise_interval_days: 30
-  generator_a_exercise_start_time: "15:00"
+  generator_a_exercise_start_time: "14:00"
   generator_a_exercise_run_minutes: 10
   generator_a_exercise_presence_grace_days: 7
 

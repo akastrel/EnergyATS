@@ -28,6 +28,7 @@ def observation(
     grid=True,
     grid_path=True,
     present=False,
+    door_open=False,
     busy=False,
     actions=True,
     emergency=False,
@@ -46,6 +47,7 @@ def observation(
         grid_ready=grid,
         grid_path_stable=grid_path,
         family_present=present,
+        garage_door_open=door_open,
         emergency_stop=emergency,
         required_states_known=known,
         power_transition_in_progress=transition,
@@ -121,7 +123,7 @@ def test_presence_defers_without_creating_failed_result():
     assert scheduler.states[GeneratorSlot.A].last_result is None
 
 
-def test_presence_unknown_also_defers_normal_exercise():
+def test_presence_unknown_does_not_defer_normal_exercise():
     scheduler = ExerciseScheduler(configs(b=False))
     scheduler.step(
         observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc))
@@ -132,8 +134,9 @@ def test_presence_unknown_also_defers_normal_exercise():
             present=None,
         )
     )
-    assert decision.owned_slot is None
-    assert "не подтверждено" in scheduler.history[-1]["failure_reason"]
+    assert decision.owned_slot == GeneratorSlot.A
+    assert decision.desired_running is True
+    assert scheduler.history == []
 
 
 def test_presence_deferred_exercise_runs_in_next_daily_window_when_family_leaves():
@@ -157,6 +160,140 @@ def test_presence_deferred_exercise_runs_in_next_daily_window_when_family_leaves
     assert decision.owned_slot == GeneratorSlot.A
 
 
+def test_open_garage_door_defers_ordinary_exercise_without_time_limit():
+    scheduler = ExerciseScheduler(configs(b=False))
+    scheduler.step(observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
+
+    for window in (
+        datetime(2026, 1, 31, 15, 0, tzinfo=timezone.utc),
+        datetime(2026, 2, 1, 15, 0, tzinfo=timezone.utc),
+    ):
+        assert scheduler.step(observation(window, door_open=True)).owned_slot is None
+        assert "внутренняя дверь гаража открыта" in scheduler.history[-1]["failure_reason"]
+
+    # Закрытие двери не вызывает запуск за пределами ежедневного окна.
+    closed = datetime(2026, 2, 1, 15, 30, tzinfo=timezone.utc)
+    assert scheduler.step(observation(closed, door_open=False)).owned_slot is None
+    next_window = datetime(2026, 2, 2, 15, 0, tzinfo=timezone.utc)
+    assert scheduler.step(observation(next_window, door_open=False)).owned_slot == GeneratorSlot.A
+
+
+@pytest.mark.parametrize("door_open", [False, None])
+def test_closed_or_unknown_door_allows_ordinary_exercise(door_open):
+    scheduler = ExerciseScheduler(configs(b=False))
+    scheduler.step(observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
+    window = datetime(2026, 1, 31, 15, 0, tzinfo=timezone.utc)
+    decision = scheduler.step(observation(window, door_open=door_open))
+    assert decision.owned_slot == GeneratorSlot.A
+    assert decision.desired_running is True
+
+
+@pytest.mark.parametrize(
+    ("door_open", "expected_start"),
+    [(True, False), (False, True), (None, True)],
+)
+def test_garage_door_only_open_blocks_forced_exercise(door_open, expected_start):
+    scheduler = ExerciseScheduler(configs(b=False))
+    scheduler.step(observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
+    warning_time = datetime(2026, 2, 7, 13, 59, tzinfo=timezone.utc)
+    warning = scheduler.step(observation(warning_time, present=True)).warnings[0]
+    scheduler.confirm_warning(
+        GeneratorSlot.A, warning.window_date, "Elemax", warning_time
+    )
+
+    forced_window = datetime(2026, 2, 7, 15, 0, tzinfo=timezone.utc)
+    decision = scheduler.step(
+        observation(forced_window, present=True, door_open=door_open)
+    )
+    assert (decision.owned_slot == GeneratorSlot.A) is expected_start
+    if not expected_start:
+        assert scheduler.history[-1]["result"] == ExerciseResult.DEFERRED.value
+        assert scheduler.history[-1]["failure_reason"] == "внутренняя дверь гаража открыта"
+        assert [event.message for event in decision.events][-1] == (
+            "Пробный запуск генератора Elemax отложен: внутренняя дверь гаража открыта."
+        )
+        assert scheduler.states[GeneratorSlot.A].last_result is None
+
+
+@pytest.mark.parametrize(
+    ("forced", "present_on_open"),
+    [(False, False), (False, True), (True, False), (True, True)],
+)
+def test_door_opening_during_starting_cancels_unstarted_exercise(
+    forced, present_on_open
+):
+    scheduler = ExerciseScheduler(configs(b=False))
+    scheduler.step(observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
+    if forced:
+        window = datetime(2026, 2, 7, 15, 0, tzinfo=timezone.utc)
+        warning_time = window - timedelta(minutes=61)
+        warning = scheduler.step(observation(warning_time)).warnings[0]
+        scheduler.confirm_warning(
+            GeneratorSlot.A, warning.window_date, "Elemax", warning_time
+        )
+    else:
+        window = datetime(2026, 1, 31, 15, 0, tzinfo=timezone.utc)
+
+    assert scheduler.step(observation(window, door_open=False)).owned_slot == GeneratorSlot.A
+    decision = scheduler.step(
+        observation(
+            window + timedelta(seconds=1),
+            door_open=True,
+            present=present_on_open,
+        )
+    )
+    assert decision.owned_slot is None
+    assert scheduler.history[-1]["result"] == ExerciseResult.DEFERRED.value
+    expected_reason = (
+        "семья дома и внутренняя дверь гаража открыта"
+        if present_on_open and not forced
+        else "внутренняя дверь гаража открыта"
+    )
+    assert scheduler.history[-1]["failure_reason"] == expected_reason
+    assert [
+        event.message for event in decision.events
+    ] == [f"Пробный запуск генератора Elemax отложен: {expected_reason}."]
+
+
+@pytest.mark.parametrize("forced", [False, True])
+def test_unknown_door_during_starting_does_not_cancel_attempt(forced):
+    scheduler = ExerciseScheduler(configs(b=False))
+    scheduler.step(observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
+    if forced:
+        window = datetime(2026, 2, 7, 15, 0, tzinfo=timezone.utc)
+        warning_time = window - timedelta(minutes=61)
+        warning = scheduler.step(observation(warning_time)).warnings[0]
+        scheduler.confirm_warning(GeneratorSlot.A, warning.window_date, "Elemax", warning_time)
+    else:
+        window = datetime(2026, 1, 31, 15, 0, tzinfo=timezone.utc)
+
+    assert scheduler.step(observation(window, door_open=False)).owned_slot == GeneratorSlot.A
+    decision = scheduler.step(
+        observation(window + timedelta(seconds=1), door_open=None)
+    )
+    assert decision.owned_slot == GeneratorSlot.A
+    assert decision.desired_running is True
+
+
+def test_staggered_daily_windows_do_not_overlap_when_both_overdue():
+    cfg = {
+        GeneratorSlot.A: ExerciseConfig(True, 30, "14:00", 10, 7),
+        GeneratorSlot.B: ExerciseConfig(True, 45, "15:00", 10, 14),
+    }
+    scheduler = ExerciseScheduler(cfg)
+    initial = datetime(2026, 1, 1, 13, 0, tzinfo=timezone.utc)
+    scheduler.step(observation(initial))
+    scheduler.states[GeneratorSlot.B].initial_reference_time = (
+        initial - timedelta(days=15)
+    ).isoformat()
+
+    a_time = datetime(2026, 1, 31, 14, 0, tzinfo=timezone.utc)
+    assert scheduler.step(observation(a_time)).owned_slot == GeneratorSlot.A
+    scheduler.cancel_unstarted(observation(a_time), "test cleanup")
+    b_time = a_time + timedelta(hours=1)
+    assert scheduler.step(observation(b_time)).owned_slot == GeneratorSlot.B
+
+
 def test_forced_exercise_requires_successful_warning_at_least_60_minutes_before():
     scheduler = ExerciseScheduler(configs(b=False))
     scheduler.step(
@@ -166,6 +303,10 @@ def test_forced_exercise_requires_successful_warning_at_least_60_minutes_before(
     warning_time = datetime(2026, 2, 7, 13, 59, tzinfo=timezone.utc)
     warning_decision = scheduler.step(observation(warning_time, present=True))
     assert len(warning_decision.warnings) == 1
+    assert "Это регулярная проверка работоспособности генератора." in (
+        warning_decision.warnings[0].message
+    )
+    assert "дверь гаража" not in warning_decision.warnings[0].message
 
     scheduler.confirm_warning(
         GeneratorSlot.A,
