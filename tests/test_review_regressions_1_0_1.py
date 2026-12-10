@@ -355,11 +355,14 @@ def _exercise_observation(
     )
 
 
-@pytest.mark.parametrize("present", [True, None])
+@pytest.mark.parametrize(
+    ("present", "must_defer"),
+    [(True, True), (None, False)],
+)
 def test_f4_presence_is_rechecked_before_ordinary_exercise_remote_on(
-    present: bool | None,
+    present: bool | None, must_defer: bool,
 ) -> None:
-    """F4: ordinary Exercise должен отмениться как DEFERRED, если до физического REMOTE ON семья появилась либо presence стала недостоверной."""
+    """Только подтверждённое присутствие семьи отменяет ordinary Exercise до REMOTE ON."""
     scheduler = ExerciseScheduler(_exercise_configs())
     scheduler.step(
         _exercise_observation(
