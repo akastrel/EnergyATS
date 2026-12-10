@@ -175,20 +175,25 @@ async def test_garage_door_open_defers_exercise_until_next_daily_window(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_missing_garage_door_entity_defers_only_exercise(tmp_path):
+@pytest.mark.parametrize("door_state", ["unknown", "unavailable", None])
+async def test_unknown_or_missing_garage_door_does_not_block_exercise(tmp_path, door_state):
     app, fake = make_app(tmp_path)
     window = datetime(2026, 3, 10, 15, 0, tzinfo=timezone.utc)
     app.exercise_scheduler.states[GeneratorSlot.A].initial_reference_time = (
         window - timedelta(days=2)
     ).isoformat()
-    fake.states.pop(ENTITIES["garage_door_inside"])
+    if door_state is None:
+        fake.states.pop(ENTITIES["garage_door_inside"])
+    else:
+        fake.states[ENTITIES["garage_door_inside"]] = door_state
 
     assert ENTITIES["garage_door_inside"] not in app.adapter.missing_required_entities(
         include_control_entities=False
     )
     await app._tick(window.timestamp())
-    assert count_remote_on(fake, ENTITIES["generator_a_remote"]) == 0
-    assert "неизвестно" in app.exercise_scheduler.history[-1]["failure_reason"]
+    await app._tick((window + timedelta(seconds=2)).timestamp())
+    await app._tick((window + timedelta(seconds=3)).timestamp())
+    assert count_remote_on(fake, ENTITIES["generator_a_remote"]) == 1
 
 
 @pytest.mark.asyncio
