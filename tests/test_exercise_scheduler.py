@@ -159,31 +159,39 @@ def test_presence_deferred_exercise_runs_in_next_daily_window_when_family_leaves
     assert decision.owned_slot == GeneratorSlot.A
 
 
-@pytest.mark.parametrize(
-    ("door_open", "message"),
-    [
-        (True, "внутренняя дверь гаража открыта"),
-        (None, "состояние внутренней двери гаража неизвестно"),
-    ],
-)
-def test_garage_door_defers_ordinary_exercise_indefinitely(door_open, message):
+def test_open_garage_door_defers_ordinary_exercise_without_time_limit():
     scheduler = ExerciseScheduler(configs(b=False))
     scheduler.step(observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
 
-    for day in (31,):
-        window = datetime(2026, 1, day, 15, 0, tzinfo=timezone.utc)
-        assert scheduler.step(observation(window, door_open=door_open)).owned_slot is None
-        assert message in scheduler.history[-1]["failure_reason"]
+    for window in (
+        datetime(2026, 1, 31, 15, 0, tzinfo=timezone.utc),
+        datetime(2026, 2, 1, 15, 0, tzinfo=timezone.utc),
+    ):
+        assert scheduler.step(observation(window, door_open=True)).owned_slot is None
+        assert "внутренняя дверь гаража открыта" in scheduler.history[-1]["failure_reason"]
 
-    # Нет автоматического старта сразу после закрытия вне суточного окна.
-    closed = datetime(2026, 1, 31, 15, 30, tzinfo=timezone.utc)
+    # Закрытие двери не вызывает запуск за пределами ежедневного окна.
+    closed = datetime(2026, 2, 1, 15, 30, tzinfo=timezone.utc)
     assert scheduler.step(observation(closed, door_open=False)).owned_slot is None
-    next_window = datetime(2026, 2, 1, 15, 0, tzinfo=timezone.utc)
+    next_window = datetime(2026, 2, 2, 15, 0, tzinfo=timezone.utc)
     assert scheduler.step(observation(next_window, door_open=False)).owned_slot == GeneratorSlot.A
 
 
-@pytest.mark.parametrize("door_open", [True, None])
-def test_garage_door_blocks_forced_exercise_even_after_presence_grace(door_open):
+@pytest.mark.parametrize("door_open", [False, None])
+def test_closed_or_unknown_door_allows_ordinary_exercise(door_open):
+    scheduler = ExerciseScheduler(configs(b=False))
+    scheduler.step(observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
+    window = datetime(2026, 1, 31, 15, 0, tzinfo=timezone.utc)
+    decision = scheduler.step(observation(window, door_open=door_open))
+    assert decision.owned_slot == GeneratorSlot.A
+    assert decision.desired_running is True
+
+
+@pytest.mark.parametrize(
+    ("door_open", "expected_start"),
+    [(True, False), (False, True), (None, True)],
+)
+def test_garage_door_only_open_blocks_forced_exercise(door_open, expected_start):
     scheduler = ExerciseScheduler(configs(b=False))
     scheduler.step(observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
     warning_time = datetime(2026, 2, 7, 13, 59, tzinfo=timezone.utc)
@@ -196,10 +204,11 @@ def test_garage_door_blocks_forced_exercise_even_after_presence_grace(door_open)
     decision = scheduler.step(
         observation(forced_window, present=True, door_open=door_open)
     )
-    assert decision.owned_slot is None
-    assert scheduler.history[-1]["result"] == ExerciseResult.DEFERRED.value
-    assert "двер" in scheduler.history[-1]["failure_reason"]
-    assert scheduler.states[GeneratorSlot.A].last_result is None
+    assert (decision.owned_slot == GeneratorSlot.A) is expected_start
+    if not expected_start:
+        assert scheduler.history[-1]["result"] == ExerciseResult.DEFERRED.value
+        assert "внутренняя дверь гаража открыта" in scheduler.history[-1]["failure_reason"]
+        assert scheduler.states[GeneratorSlot.A].last_result is None
 
 
 @pytest.mark.parametrize("forced", [False, True])
@@ -223,6 +232,26 @@ def test_door_opening_during_starting_cancels_unstarted_exercise(forced):
     assert decision.owned_slot is None
     assert scheduler.history[-1]["result"] == ExerciseResult.DEFERRED.value
     assert "дверь гаража открыта" in scheduler.history[-1]["failure_reason"]
+
+
+@pytest.mark.parametrize("forced", [False, True])
+def test_unknown_door_during_starting_does_not_cancel_attempt(forced):
+    scheduler = ExerciseScheduler(configs(b=False))
+    scheduler.step(observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
+    if forced:
+        window = datetime(2026, 2, 7, 15, 0, tzinfo=timezone.utc)
+        warning_time = window - timedelta(minutes=61)
+        warning = scheduler.step(observation(warning_time)).warnings[0]
+        scheduler.confirm_warning(GeneratorSlot.A, warning.window_date, "Elemax", warning_time)
+    else:
+        window = datetime(2026, 1, 31, 15, 0, tzinfo=timezone.utc)
+
+    assert scheduler.step(observation(window, door_open=False)).owned_slot == GeneratorSlot.A
+    decision = scheduler.step(
+        observation(window + timedelta(seconds=1), door_open=None)
+    )
+    assert decision.owned_slot == GeneratorSlot.A
+    assert decision.desired_running is True
 
 
 def test_staggered_daily_windows_do_not_overlap_when_both_overdue():
