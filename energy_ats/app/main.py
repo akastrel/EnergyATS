@@ -46,7 +46,7 @@ from runtime_observations import (
 from state_store import StateStore
 from ups_run import UPSRunConfig
 
-APP_VERSION = "1.4.1"
+APP_VERSION = "1.4.2"
 STATE_SCHEMA_VERSION = 3
 
 DEFAULT_OPTIONS: dict[str, Any] = {
@@ -72,7 +72,7 @@ DEFAULT_OPTIONS: dict[str, Any] = {
     "family_presence_entity": "group.family",
     "generator_a_exercise_enabled": False,
     "generator_a_exercise_interval_days": 30,
-    "generator_a_exercise_start_time": "15:00",
+    "generator_a_exercise_start_time": "14:00",
     "generator_a_exercise_run_minutes": 10,
     "generator_a_exercise_presence_grace_days": 7,
     "generator_b_exercise_enabled": False,
