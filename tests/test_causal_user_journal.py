@@ -136,6 +136,7 @@ def _exercise_obs(local_now, *, present=False, running=False, remote=False):
         grid_ready=True,
         grid_path_stable=True,
         family_present=present,
+        garage_door_open=False,
         emergency_stop=False,
         required_states_known=True,
         power_transition_in_progress=False,
