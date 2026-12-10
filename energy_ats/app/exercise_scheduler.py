@@ -543,19 +543,19 @@ class ExerciseScheduler:
                 if door_reason is not None:
                     return list(self.cancel_unstarted(o, door_reason))
 
-            # F4 / REQ-EXERCISE-06: ordinary Exercise должен оставаться
-            # presence-gated вплоть до физического REMOTE ON. Если разрешение
-            # отозвано до старта двигателя, это DEFERRED, а не FAILED.
+            # REQ-EXERCISE-06: лишь подтверждённое присутствие семьи
+            # откладывает ordinary Exercise до физического REMOTE ON.
+            # Unknown presence не является блокирующим условием.
             if (
                 not attempt.forced
                 and status.running is False
                 and status.remote_on is False
-                and o.family_present is not False
+                and o.family_present is True
             ):
                 return list(
                     self.cancel_unstarted(
                         o,
-                        "отсутствие семьи дома больше не подтверждено перед физическим запуском",
+                        "семья находится дома",
                     )
                 )
 
@@ -840,8 +840,6 @@ class ExerciseScheduler:
                 return "предупреждение было отправлено менее чем за 60 минут"
         elif o.family_present is True:
             return "семья находится дома"
-        elif o.family_present is None:
-            return "отсутствие семьи дома не подтверждено: состояние присутствия неизвестно"
 
         return None
 
@@ -861,8 +859,6 @@ class ExerciseScheduler:
             return user_message("exercise_deferred_door", generator=generator)
         if not forced and reason == "семья находится дома":
             return user_message("exercise_deferred_presence", generator=generator)
-        if not forced and reason.startswith("отсутствие семьи дома не подтверждено:"):
-            return user_message("exercise_deferred_presence_unknown", generator=generator)
         return user_message("exercise_deferred", generator=generator, reason=reason)
 
     def _record_deferred(
