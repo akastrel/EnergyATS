@@ -385,10 +385,16 @@ def test_f4_presence_is_rechecked_before_ordinary_exercise_remote_on(
         )
     )
 
-    assert changed.owned_slot is None
-    assert changed.desired_running is False
-    assert scheduler.history[-1]["result"] == ExerciseResult.DEFERRED.value
-    assert not any(event.level == "critical" for event in changed.events)
+    if must_defer:
+        assert changed.owned_slot is None
+        assert changed.desired_running is False
+        assert scheduler.history[-1]["result"] == ExerciseResult.DEFERRED.value
+        assert scheduler.history[-1]["failure_reason"] == "семья находится дома"
+        assert not any(event.level == "critical" for event in changed.events)
+    else:
+        assert changed.owned_slot == GeneratorSlot.A
+        assert changed.desired_running is True
+        assert scheduler.history == []
 
 
 def _load_observation(
