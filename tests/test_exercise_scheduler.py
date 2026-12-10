@@ -123,7 +123,7 @@ def test_presence_defers_without_creating_failed_result():
     assert scheduler.states[GeneratorSlot.A].last_result is None
 
 
-def test_presence_unknown_also_defers_normal_exercise():
+def test_presence_unknown_does_not_defer_normal_exercise():
     scheduler = ExerciseScheduler(configs(b=False))
     scheduler.step(
         observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc))
@@ -134,8 +134,9 @@ def test_presence_unknown_also_defers_normal_exercise():
             present=None,
         )
     )
-    assert decision.owned_slot is None
-    assert "не подтверждено" in scheduler.history[-1]["failure_reason"]
+    assert decision.owned_slot == GeneratorSlot.A
+    assert decision.desired_running is True
+    assert scheduler.history == []
 
 
 def test_presence_deferred_exercise_runs_in_next_daily_window_when_family_leaves():
