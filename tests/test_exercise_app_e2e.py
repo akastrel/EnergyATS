@@ -167,7 +167,10 @@ async def test_garage_door_open_defers_exercise_until_next_daily_window(tmp_path
     await app._tick((window + timedelta(minutes=15)).timestamp())
     assert count_remote_on(fake, ENTITIES["generator_a_remote"]) == 0
 
-    await app._tick((window + timedelta(days=1)).timestamp())
+    next_window = window + timedelta(days=1)
+    await app._tick(next_window.timestamp())
+    await app._tick((next_window + timedelta(seconds=2)).timestamp())
+    await app._tick((next_window + timedelta(seconds=3)).timestamp())
     assert count_remote_on(fake, ENTITIES["generator_a_remote"]) == 1
 
 
