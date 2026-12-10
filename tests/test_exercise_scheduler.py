@@ -303,6 +303,10 @@ def test_forced_exercise_requires_successful_warning_at_least_60_minutes_before(
     warning_time = datetime(2026, 2, 7, 13, 59, tzinfo=timezone.utc)
     warning_decision = scheduler.step(observation(warning_time, present=True))
     assert len(warning_decision.warnings) == 1
+    assert "Это регулярная проверка работоспособности генератора." in (
+        warning_decision.warnings[0].message
+    )
+    assert "дверь гаража" not in warning_decision.warnings[0].message
 
     scheduler.confirm_warning(
         GeneratorSlot.A,
