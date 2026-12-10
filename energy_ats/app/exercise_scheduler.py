@@ -77,6 +77,7 @@ class ExerciseObservation:
     grid_ready: bool | None
     grid_path_stable: bool
     family_present: bool | None
+    garage_door_open: bool | None
     emergency_stop: bool | None
     required_states_known: bool
     power_transition_in_progress: bool
@@ -532,6 +533,21 @@ class ExerciseScheduler:
                 return events
 
         if attempt.phase == ExerciseAttemptPhase.STARTING:
+            # Не допускать даже принудительный Scheduled Exercise при открытой
+            # или недоступной внутренней двери гаража. Уже запущенный мотор
+            # обслуживается штатным STARTING/RUNNING/STOPPING lifecycle.
+            if (
+                status.running is False
+                and status.remote_on is False
+                and o.garage_door_open is not False
+            ):
+                return list(
+                    self.cancel_unstarted(
+                        o,
+                        self._garage_door_blocker(o),
+                    )
+                )
+
             # F4 / REQ-EXERCISE-06: ordinary Exercise должен оставаться
             # presence-gated вплоть до физического REMOTE ON. Если разрешение
             # отозвано до старта двигателя, это DEFERRED, а не FAILED.
@@ -820,6 +836,10 @@ class ExerciseScheduler:
         if target.running is not False or target.remote_on is not False:
             return "тестируемый генератор уже RUNNING или REMOTE ON"
 
+        door_blocker = self._garage_door_blocker(o)
+        if door_blocker is not None:
+            return door_blocker
+
         if forced:
             state = self.states[slot]
             if state.warning_sent_for_date != scheduled.date().isoformat():
@@ -839,6 +859,14 @@ class ExerciseScheduler:
         elif o.family_present is None:
             return "отсутствие семьи дома не подтверждено: состояние присутствия неизвестно"
 
+        return None
+
+    @staticmethod
+    def _garage_door_blocker(o: ExerciseObservation) -> str | None:
+        if o.garage_door_open is True:
+            return "внутренняя дверь гаража открыта"
+        if o.garage_door_open is None:
+            return "состояние внутренней двери гаража неизвестно"
         return None
 
     def _record_deferred(
