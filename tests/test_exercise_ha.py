@@ -75,9 +75,8 @@ def test_presence_entity_never_blocks_core_ats_readiness():
         require_family_presence=True,
     )
 
-    # Presence is a soft scheduler input. If it is unavailable, ordinary
-    # exercise is deferred by ExerciseScheduler, but the ATS itself must still
-    # be allowed to start and handle a real Grid outage.
+    # Presence is a soft Scheduler input: unavailable does not block ordinary
+    # Exercise or core ATS. Only confirmed family presence defers a test.
     assert "group.family" not in adapter.missing_required_entities(
         include_control_entities=False
     )
