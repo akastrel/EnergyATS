@@ -32,6 +32,7 @@ ENTITIES = {
     "automatic_transfer": "input_boolean.automatic_generator_transfer",
     "test_mode": "input_boolean.generator_test_mode",
     "grid_ready": "binary_sensor.grid_input_ready",
+    "garage_door_inside": "binary_sensor.garage_door_inside",
     "grid_input_state": "sensor.grid_input_state",
     "house_grid": "binary_sensor.house_powered_by_grid",
     "house_generator": "binary_sensor.house_powered_by_generator",
@@ -107,6 +108,7 @@ class HardwareSnapshot:
     test_mode: bool | None
     emergency_stop: bool | None
     family_present: bool | None
+    garage_door_open: bool | None
     generators: dict[GeneratorSlot, GeneratorObservation]
     generator_metadata: dict[GeneratorSlot, GeneratorMetadata | None]
     primary_generator: GeneratorSlot | None
@@ -281,6 +283,7 @@ class HomeAssistantAdapter:
                 if self.family_presence_entity is not None
                 else None
             ),
+            garage_door_open=self.bool_state(ENTITIES["garage_door_inside"]),
             generators=generators,
             generator_metadata=metadata,
             primary_generator=primary_generator,
