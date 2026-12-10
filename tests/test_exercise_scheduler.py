@@ -207,12 +207,20 @@ def test_garage_door_only_open_blocks_forced_exercise(door_open, expected_start)
     assert (decision.owned_slot == GeneratorSlot.A) is expected_start
     if not expected_start:
         assert scheduler.history[-1]["result"] == ExerciseResult.DEFERRED.value
-        assert "внутренняя дверь гаража открыта" in scheduler.history[-1]["failure_reason"]
+        assert scheduler.history[-1]["failure_reason"] == "внутренняя дверь гаража открыта"
+        assert [event.message for event in decision.events][-1] == (
+            "Пробный запуск генератора Elemax отложен: внутренняя дверь гаража открыта."
+        )
         assert scheduler.states[GeneratorSlot.A].last_result is None
 
 
-@pytest.mark.parametrize("forced", [False, True])
-def test_door_opening_during_starting_cancels_unstarted_exercise(forced):
+@pytest.mark.parametrize(
+    ("forced", "present_on_open"),
+    [(False, False), (False, True), (True, False), (True, True)],
+)
+def test_door_opening_during_starting_cancels_unstarted_exercise(
+    forced, present_on_open
+):
     scheduler = ExerciseScheduler(configs(b=False))
     scheduler.step(observation(datetime(2026, 1, 1, 14, 0, tzinfo=timezone.utc)))
     if forced:
@@ -227,11 +235,23 @@ def test_door_opening_during_starting_cancels_unstarted_exercise(forced):
 
     assert scheduler.step(observation(window, door_open=False)).owned_slot == GeneratorSlot.A
     decision = scheduler.step(
-        observation(window + timedelta(seconds=1), door_open=True)
+        observation(
+            window + timedelta(seconds=1),
+            door_open=True,
+            present=present_on_open,
+        )
     )
     assert decision.owned_slot is None
     assert scheduler.history[-1]["result"] == ExerciseResult.DEFERRED.value
-    assert "дверь гаража открыта" in scheduler.history[-1]["failure_reason"]
+    expected_reason = (
+        "семья дома и внутренняя дверь гаража открыта"
+        if present_on_open and not forced
+        else "внутренняя дверь гаража открыта"
+    )
+    assert scheduler.history[-1]["failure_reason"] == expected_reason
+    assert [
+        event.message for event in decision.events
+    ] == [f"Пробный запуск генератора Elemax отложен: {expected_reason}."]
 
 
 @pytest.mark.parametrize("forced", [False, True])
