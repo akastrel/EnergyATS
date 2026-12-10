@@ -48,6 +48,24 @@ def test_presence_entity_supports_group_and_binary_sensor_states(state, expected
     assert adapter.presence_state("group.family") is expected
 
 
+@pytest.mark.parametrize("state, expected", [
+    ("on", True),
+    ("off", False),
+    ("unknown", None),
+    ("unavailable", None),
+    (None, None),
+])
+def test_garage_door_state_is_fail_closed_for_scheduled_exercise(state, expected):
+    from ha_adapter import ENTITIES
+
+    states = ({ENTITIES["garage_door_inside"]: state} if state is not None else {})
+    adapter = HomeAssistantAdapter(FakeClient(states), armed=True)
+    assert adapter.bool_state(ENTITIES["garage_door_inside"]) is expected
+    assert ENTITIES["garage_door_inside"] not in adapter.missing_required_entities(
+        include_control_entities=False
+    )
+
+
 def test_presence_entity_never_blocks_core_ats_readiness():
     fake = FakeClient()
     adapter = HomeAssistantAdapter(
