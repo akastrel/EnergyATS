@@ -55,7 +55,7 @@ def test_presence_entity_supports_group_and_binary_sensor_states(state, expected
     ("unavailable", None),
     (None, None),
 ])
-def test_garage_door_state_is_fail_closed_for_scheduled_exercise(state, expected):
+def test_garage_door_state_is_optional_input_for_scheduled_exercise(state, expected):
     from ha_adapter import ENTITIES
 
     states = ({ENTITIES["garage_door_inside"]: state} if state is not None else {})
