@@ -687,7 +687,7 @@ Default:
 Generator A:
   exercise_enabled = false
   exercise_interval_days = 30
-  exercise_start_time = 15:00
+  exercise_start_time = 14:00
   exercise_run_minutes = 10
   exercise_presence_grace_days = 7
 
@@ -699,7 +699,7 @@ Generator B:
   exercise_presence_grace_days = 14
 ```
 
-`exercise_start_time` интерпретируется в local timezone Home Assistant. Forced warning lead = 60 minutes.
+`exercise_start_time` интерпретируется в local timezone Home Assistant. Forced warning lead = 60 minutes. Если раньше A/B уже были сохранены в конфигурации add-on на 15:00, обновление defaults их не изменит: время нужно изменить явно.
 
 ### 8.2. Qualifying history и schedule
 
@@ -736,6 +736,12 @@ Blocked-by-presence attempt фиксируется как `DEFERRED`; следу
 Forced exercise разрешён только если соответствующее предупреждение реально доставлено не менее чем за 60 минут. Пропущенный warning window не создаёт неожиданного forced catch-up.
 
 ### 8.3. Физический exercise lifecycle
+
+#### REQ-EXERCISE-09A. Внутренняя дверь гаража закрыта до запуска
+
+Только Scheduled Exercise требует `binary_sensor.garage_door_inside = off` (дверь закрыта). При `on`, `unknown`, `unavailable` или отсутствии сущности ordinary и forced запуск откладываются как `DEFERRED` без предельного срока: даже после presence grace/warning дверь не обходится. Состояние перепроверяется в STARTING до физического REMOTE ON. Если двигатель уже RUNNING/REMOTE ON, внезапное открытие двери не отменяет штатные остановку, ownership и приоритеты Supervisor.
+
+Новая попытка допускается только в следующее настроенное ежедневное окно; закрытие двери само по себе вне окна не запускает генератор. Датчик — вспомогательная зависимость Scheduler, он не является обязательным для core ATS и не влияет на ручной/аварийный старт генератора.
 
 #### REQ-EXERCISE-09. Grid должна быть доступна
 
