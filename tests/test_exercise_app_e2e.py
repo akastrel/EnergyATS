@@ -197,6 +197,27 @@ async def test_unknown_or_missing_garage_door_does_not_block_exercise(tmp_path, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("presence_state", ["unknown", "unavailable", None])
+async def test_unknown_or_missing_family_presence_allows_exercise(tmp_path, presence_state):
+    app, fake = make_app(tmp_path)
+    window = datetime(2026, 3, 10, 15, 0, tzinfo=timezone.utc)
+    app.exercise_scheduler.states[GeneratorSlot.A].initial_reference_time = (
+        window - timedelta(days=2)
+    ).isoformat()
+
+    if presence_state is None:
+        fake.states.pop("group.family")
+    else:
+        fake.states["group.family"] = presence_state
+
+    await app._tick(window.timestamp())
+    await app._tick((window + timedelta(seconds=2)).timestamp())
+    await app._tick((window + timedelta(seconds=3)).timestamp())
+
+    assert count_remote_on(fake, ENTITIES["generator_a_remote"]) == 1
+
+
+@pytest.mark.asyncio
 async def test_restart_during_running_exercise_preserves_timer_and_never_restarts_engine(tmp_path):
     app, fake = make_app(tmp_path)
     start = datetime(2026, 3, 10, 15, 0, tzinfo=timezone.utc)
