@@ -533,13 +533,13 @@ class ExerciseScheduler:
                 return events
 
         if attempt.phase == ExerciseAttemptPhase.STARTING:
-            # Не допускать даже принудительный Scheduled Exercise при открытой
-            # или недоступной внутренней двери гаража. Уже запущенный мотор
-            # обслуживается штатным STARTING/RUNNING/STOPPING lifecycle.
+            # Открытая внутренняя дверь гаража откладывает только Scheduled
+            # Exercise. Unknown/unavailable не блокирует пуск. Уже запущенный
+            # мотор обслуживается штатным STARTING/RUNNING/STOPPING lifecycle.
             if (
                 status.running is False
                 and status.remote_on is False
-                and o.garage_door_open is not False
+                and o.garage_door_open is True
             ):
                 return list(
                     self.cancel_unstarted(
@@ -865,8 +865,6 @@ class ExerciseScheduler:
     def _garage_door_blocker(o: ExerciseObservation) -> str | None:
         if o.garage_door_open is True:
             return "внутренняя дверь гаража открыта"
-        if o.garage_door_open is None:
-            return "состояние внутренней двери гаража неизвестно"
         return None
 
     def _record_deferred(
